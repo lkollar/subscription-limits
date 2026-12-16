@@ -24,7 +24,7 @@ with sync_playwright() as playwright:
         page.goto(base, wait_until='networkidle')
         expect(page.locator('.reset-time').first).to_contain_text(clock)
         expect(page.locator('.countdown').first).to_be_hidden()
-        expect(page.locator('.provider.claude .resets-unavailable')).to_be_visible()
+        expect(page.locator('.provider.claude .resets-unavailable')).to_be_hidden()
         expect(page.locator('.provider.codex .reset-count')).to_have_text('2 available ›')
         page.locator('.provider.codex summary').click()
         expect(page.locator('.reset-expiries li')).to_have_count(2)
@@ -47,6 +47,21 @@ with sync_playwright() as playwright:
         data['providers'][1]['savedResets']['expiresAt'] = ['2030-01-18T17:00:00Z']
         page.reload(wait_until='networkidle')
         expect(page.locator('.provider.codex .reset-count')).to_have_text('2 at last refresh ›')
+        go = data['providers'][0]
+        go['id'] = 'opencodego'
+        go['windows']['monthly'] = {'usedPercent': 12, 'resetsAt': '2030-01-17T17:00:00Z'}
+        data['providers'].reverse()
+        page.reload(wait_until='networkidle')
+        expect(page.locator('.provider h2')).to_have_text(['Codex', 'OpenCode Go'])
+        expect(page.locator('.provider.claude')).to_have_count(0)
+        expect(page.locator('[data-window="monthly"] .percentage')).to_have_text('88% left')
+        expect(page.locator('[data-window="monthly"] .reset-time')).to_contain_text(clock)
+        expect(page.locator('.opencodego .resets-unavailable')).to_be_hidden()
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        go.update(error='auth', lastSuccess=None, status='unavailable')
+        page.reload(wait_until='networkidle')
+        expect(page.locator('.opencodego .issue')).to_contain_text('API key')
+        expect(page.locator('.opencodego progress:visible')).to_have_count(0)
         context.close()
     browser.close()
 print('Timezone conversion, expiry/zero/unavailable/stale resets, expansion and 320px layout passed')

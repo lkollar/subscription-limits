@@ -30,6 +30,20 @@ in
       type = lib.types.str;
       description = "User owning existing provider logins.";
     };
+    providers = lib.mkOption {
+      type = lib.types.addCheck (lib.types.nonEmptyListOf (
+        lib.types.enum [
+          "claude"
+          "codex"
+          "opencodego"
+        ]
+      )) lib.lists.allUnique;
+      default = [
+        "claude"
+        "codex"
+      ];
+      description = "Active subscriptions to poll, in display order.";
+    };
     package = lib.mkOption {
       type = lib.types.package;
       default = pkgs.callPackage ../default.nix { };
@@ -70,16 +84,17 @@ in
       "d ${userHome}/.config/codexbar 0700 ${cfg.user} - -"
     ];
     systemd.user.services.subscription-limits = {
-      description = "Claude Code and Codex subscription limits";
+      description = "Subscription usage and reset times";
       wantedBy = [ "default.target" ];
       unitConfig.ConditionUser = cfg.user;
       path = [
-        cfg.claudePackage
         cfg.codexbarPackage
         pkgs.coreutils
-      ];
+      ]
+      ++ lib.optional (lib.elem "claude" cfg.providers) cfg.claudePackage;
       environment = {
         PYTHONUNBUFFERED = "1";
+        SUBSCRIPTION_PROVIDERS = lib.concatStringsSep "," cfg.providers;
         CODEXBAR_BIN = "${cfg.codexbarPackage}/bin/codexbar";
       };
       serviceConfig = {

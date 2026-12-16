@@ -104,6 +104,47 @@ class Tests(unittest.TestCase):
         self.assertEqual(data['id'],'claude')
         self.assertEqual([c[c.index('--source')+1] for c in calls],['oauth','cli'])
 
+    def test_go_api_and_monthly_window(self):
+        data = row('opencodego')
+        data['usage']['tertiary'] = {'windowMinutes': 43200, 'usedPercent': 12,
+                                     'resetsAt': '2020-02-01T00:00:00Z'}
+        with patch.object(limits.subprocess, 'run') as run:
+            run.return_value.stdout = json.dumps([data])
+            item, error = limits.fetch('opencodego')
+            self.assertIsNone(error)
+            args = run.call_args.args[0]
+            self.assertEqual(args[args.index('--source') + 1], 'api')
+            self.assertEqual(item['windows']['monthly']['usedPercent'], 12)
+            self.assertNotIn('SECRET', json.dumps(item))
+            run.return_value.stdout = json.dumps([{'provider': 'opencodego',
+                'error': {'message': 'No OpenCode Go API key configured. SECRET'}}])
+            self.assertEqual(limits.fetch('opencodego'), (None, 'auth'))
+        data['usage']['tertiary']['windowMinutes'] = 300
+        self.assertIsNone(limits.normalize(data, 'opencodego', NOW)['windows']['monthly'])
+        data['provider'] = 'codex'
+        self.assertNotIn('monthly', limits.normalize(data, 'codex', NOW)['windows'])
+
+    def test_enabled_providers_only(self):
+        for value in ('', 'codex,unknown', 'claude,claude'):
+            with self.assertRaises(ValueError):
+                limits.active_providers(value)
+        active = limits.active_providers('codex, opencodego')
+        def read(provider):
+            data = row(provider)
+            data['usage']['tertiary'] = {'windowMinutes': 43200, 'usedPercent': 17}
+            return limits.normalize(data, provider, NOW), None
+        with tempfile.TemporaryDirectory() as directory, patch.object(limits, 'PROVIDERS', active):
+            state = Path(directory)
+            (state / 'last-good.json').write_text(json.dumps({'claude': read('claude')[0]}))
+            collector = limits.Collector(state)
+            self.assertEqual(collector.good, {})
+            with patch.object(limits, 'fetch', side_effect=read) as fetch:
+                collector.refresh()
+                self.assertCountEqual([call.args[0] for call in fetch.call_args_list], active)
+            saved = limits.Collector(state).snapshot(NOW)['providers']
+            self.assertEqual([item['id'] for item in saved], list(active))
+            self.assertEqual(saved[1]['windows']['monthly']['usedPercent'], 17)
+
     def test_reset_allowlist(self):
         data = row()
         data['usage']['codexResetCredits'] = {'availableCount': 2, 'credits': [

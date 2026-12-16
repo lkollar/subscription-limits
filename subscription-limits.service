@@ -1,5 +1,5 @@
 [Unit]
-Description=Claude Code and Codex subscription limits
+Description=Subscription usage and reset times
 After=network-online.target
 
 [Service]

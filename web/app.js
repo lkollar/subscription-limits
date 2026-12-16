@@ -1,5 +1,5 @@
 'use strict';
-const names = {claude: 'Claude Code', codex: 'Codex'};
+const names = {claude: 'Claude Code', codex: 'Codex', opencodego: 'OpenCode Go'};
 const errors = {
   auth: 'Login expired or unavailable. Renew this provider’s login on the server.',
   timeout: 'the server could not fetch usage in time. Retrying automatically.',
@@ -14,15 +14,14 @@ let reachable = false;
 let loading = false;
 let offset = 0;
 let notice = '';
-const sections = {};
-for (const id of Object.keys(names)) {
+function createSection(id) {
   const section = document.querySelector('#provider-template').content.firstElementChild.cloneNode(true);
   section.classList.add(id);
   section.setAttribute('aria-labelledby', `${id}-title`);
   section.querySelector('h2').id = `${id}-title`;
   section.querySelector('h2').textContent = names[id];
-  container.append(section);
-  sections[id] = section;
+  if (id !== 'opencodego') section.querySelector('[data-window="monthly"]').remove();
+  return section;
 }
 function validTime(value) { return typeof value === 'string' && Number.isFinite(Date.parse(value)); }
 function resetStatus(value) {
@@ -42,8 +41,15 @@ function render() {
   container.setAttribute('aria-busy', String(loading && !snapshot));
   connection.textContent = notice || (!reachable ? (snapshot ? 'Offline · showing saved usage. Reconnect to refresh.' : 'Usage unavailable · reconnect to the server.') : snapshot?.refreshing ? 'Refreshing provider usage…' : 'Connected to the server · private via Tailscale');
   connection.classList.toggle('problem', !reachable);
-  for (const [id, section] of Object.entries(sections)) {
-    const provider = snapshot?.providers?.find(p => p.id === id);
+  const providers = (snapshot?.providers || []).filter(p => Object.hasOwn(names, p?.id));
+  const ids = providers.map(p => p.id).join(',');
+  if (container.dataset.providers !== ids) {
+    container.replaceChildren(...providers.map(p => createSection(p.id)));
+    container.dataset.providers = ids;
+  }
+  for (const [index, provider] of providers.entries()) {
+    const {id} = provider;
+    const section = container.children[index];
     const hasData = validTime(provider?.lastSuccess);
     const expired = hasData && now - Date.parse(provider.lastSuccess) > (snapshot.staleAfterSeconds || 900) * 1000;
     const resetDue = Object.values(provider?.windows || {}).some(window => validTime(window?.resetsAt) && Date.parse(window.resetsAt) <= now);
@@ -51,9 +57,11 @@ function render() {
     const status = section.querySelector('.status');
     status.textContent = !hasData ? 'Unavailable' : stale ? 'Stale' : 'Current';
     status.classList.toggle('problem', stale || !hasData);
-    section.querySelector('.issue').textContent = errors[provider?.error] || (stale ? 'Current usage may differ from this last successful reading.' : !hasData ? (snapshot?.refreshing ? 'Waiting for the first successful refresh.' : 'No successful reading yet.') : '');
-    for (const name of ['fiveHour', 'weekly']) {
-      const row = section.querySelector(`[data-window="${name}"]`);
+    const error = id === 'opencodego' && provider.error === 'auth'
+      ? 'Check the OpenCode Go API key in CodexBar on the server.' : errors[provider.error];
+    section.querySelector('.issue').textContent = error || (stale ? 'Current usage may differ from this last successful reading.' : !hasData ? (snapshot?.refreshing ? 'Waiting for the first successful refresh.' : 'No successful reading yet.') : '');
+    for (const row of section.querySelectorAll('[data-window]')) {
+      const name = row.dataset.window;
       const data = provider?.windows?.[name];
       const usable = hasData && data && Number.isFinite(data.usedPercent) && data.usedPercent >= 0 && data.usedPercent <= 100;
       const left = usable ? 100 - data.usedPercent : null;
@@ -66,7 +74,7 @@ function render() {
       const progress = row.querySelector('progress');
       progress.hidden = !usable;
       progress.value = usable ? left : 0;
-      progress.setAttribute('aria-label', `${names[id]} ${name === 'weekly' ? 'weekly' : 'five-hour'} remaining${stale ? ', stale' : ''}`);
+      progress.setAttribute('aria-label', `${names[id]} ${row.querySelector('h3').textContent.toLowerCase()} remaining${stale ? ', stale' : ''}`);
       const exact = row.querySelector('.reset-time');
       const dated = usable && validTime(data.resetsAt) && Date.parse(data.resetsAt) > now;
       exact.textContent = dated ? `Resets · ${localTime(data.resetsAt, now)}` : '';
@@ -81,7 +89,7 @@ function render() {
     const known = resets && Number.isSafeInteger(resets.availableCount) && resets.availableCount >= 0;
     const details = section.querySelector('.saved-resets');
     details.hidden = !known;
-    section.querySelector('.resets-unavailable').hidden = Boolean(known);
+    section.querySelector('.resets-unavailable').hidden = id !== 'codex' || Boolean(known);
     if (known) {
       const expiries = Array.isArray(resets.expiresAt) ? resets.expiresAt : [];
       const due = expiries.some(expiry => validTime(expiry) && Date.parse(expiry) <= now);

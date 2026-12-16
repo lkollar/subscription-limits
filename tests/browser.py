@@ -18,14 +18,19 @@ with sync_playwright() as playwright:
   with page.expect_response(lambda response: response.url==BASE+'api/usage') as usage_response:
    response=page.goto(BASE,wait_until='networkidle')
   assert response.status==200
-  expect(page.locator('.status')).to_have_text(['Current','Current'],timeout=15000)
   live=usage_response.value.json()
+  count=len(live['providers'])
+  assert count > 0
+  expect(page.locator('.status')).to_have_text(['Current']*count,timeout=15000)
   for item in live['providers']:
    section=page.locator('.provider.'+item['id'])
-   for key in ['fiveHour','weekly']:
-    left = 100 - item['windows'][key]['usedPercent']
+   for key, window in item['windows'].items():
+    if window is None:
+     expect(section.locator(f'[data-window="{key}"] .percentage')).to_contain_text('unavailable')
+     continue
+    left = round(100 - window['usedPercent'], 1)
     expect(section.locator(f'[data-window="{key}"] .percentage')).to_have_text(f'{left:g}% left')
-    assert section.locator(f'[data-window="{key}"] progress').evaluate('(bar) => bar.value') == left
+    assert section.locator(f'[data-window="{key}"] progress').evaluate('(bar) => bar.value') == 100 - window['usedPercent']
   assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),device+' horizontal overflow'
   assert not errors,errors
   page.screenshot(path=str(OUT/(device+'.png')),full_page=True)
@@ -47,24 +52,26 @@ with sync_playwright() as playwright:
    context.set_offline(True)
    page.reload(wait_until='domcontentloaded')
    expect(page.locator('#connection')).to_contain_text('Offline')
-   expect(page.locator('.status')).to_have_text(['Stale','Stale'])
+   expect(page.locator('.status')).to_have_text(['Stale']*count)
    assert page.locator('.percentage').first.inner_text()!='— unavailable'
    page.screenshot(path=str(OUT/'offline.png'),full_page=True)
    print('offline: app shell reloads; saved readings explicitly stale')
    context.set_offline(False)
    page.reload(wait_until='networkidle')
-   expect(page.locator('.status')).to_have_text(['Current','Current'],timeout=15000)
+   expect(page.locator('.status')).to_have_text(['Current']*count,timeout=15000)
    # Fault injection uses sanitized live readings, preserving actual quota values.
    broken=copy.deepcopy(live)
    broken['refreshing']=False
    broken['providers'][0].update(status='stale',error='auth')
-   broken['providers'][1].update(status='unavailable',error='collector',lastSuccess=None,windows={'fiveHour':None,'weekly':None})
    page.route('**/api/usage',lambda route:route.fulfill(json=broken))
    page.reload(wait_until='networkidle')
-   expect(page.locator('.status')).to_have_text(['Stale','Unavailable'])
-   expect(page.locator('.provider.claude .issue')).to_contain_text('login on the server')
-   expect(page.locator('.provider.codex .percentage').first).to_contain_text('unavailable')
-   assert page.locator('.provider.codex progress:visible').count()==0
+   expect(page.locator('.status')).to_have_text(['Stale'] + ['Current']*(count-1))
+   expect(page.locator('.provider .issue').first).to_contain_text('on the server')
+   broken['providers'][0].update(status='unavailable',error='collector',lastSuccess=None,windows={})
+   page.reload(wait_until='networkidle')
+   expect(page.locator('.status').first).to_have_text('Unavailable')
+   expect(page.locator('.percentage').first).to_contain_text('unavailable')
+   assert page.locator('.provider').first.locator('progress:visible').count()==0
    page.screenshot(path=str(OUT/'unavailable.png'),full_page=True)
    print('failures: auth/stale and unavailable distinct; no false zero quota')
    old=copy.deepcopy(live)
@@ -75,22 +82,23 @@ with sync_playwright() as playwright:
    page.unroute('**/api/usage')
    page.route('**/api/usage',lambda route:route.fulfill(json=old))
    page.reload(wait_until='networkidle')
-   expect(page.locator('.status')).to_have_text(['Stale','Stale'])
-   expect(page.locator('.provider.claude [data-window="fiveHour"] .countdown')).to_have_text('Reset due · awaiting fresh usage')
-   expect(page.locator('.provider.claude [data-window="weekly"] .countdown')).to_have_text('Reset time unavailable')
+   expect(page.locator('.status')).to_have_text(['Stale']*count)
+   expect(page.locator('[data-window="fiveHour"] .countdown').first).to_have_text('Reset due · awaiting fresh usage')
+   expect(page.locator('[data-window="weekly"] .countdown').first).to_have_text('Reset time unavailable')
    print('aging: old success stale; expired/missing reset handled explicitly')
    # No successful data and no network must render a useful shell, too.
    page.unroute('**/api/usage')
    page.evaluate('localStorage.clear()')
    context.set_offline(True)
    page.reload(wait_until='domcontentloaded')
-   expect(page.locator('.status')).to_have_text(['Unavailable','Unavailable'])
-   print('offline without saved data: both providers unavailable')
+   expect(page.locator('#connection')).to_contain_text('Usage unavailable')
+   expect(page.locator('.provider')).to_have_count(0)
+   print('offline without saved data: no assumptions about active providers')
   context.close()
  # Dark mode accessibility and layout sanity.
  context=browser.new_context(viewport={'width':390,'height':844},color_scheme='dark')
  page=context.new_page();page.goto(BASE,wait_until='networkidle')
- expect(page.locator('.status')).to_have_text(['Current','Current'],timeout=15000)
+ expect(page.locator('.status')).to_have_text(['Current']*count,timeout=15000)
  assert page.evaluate('getComputedStyle(document.body).backgroundColor')=='rgb(20, 35, 31)'
  page.screenshot(path=str(OUT/'dark.png'),full_page=True)
  context.close();browser.close()

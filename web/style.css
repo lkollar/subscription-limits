@@ -16,6 +16,7 @@ button:focus-visible { outline:3px solid var(--codex); outline-offset:4px; }
 #connection.problem { color:var(--warning); }
 .provider { --accent:var(--claude); border-top:1px solid var(--line); padding:25px 0 30px; }
 .provider.codex { --accent:var(--codex); }
+.provider.opencodego { --accent:var(--ink); }
 .provider-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 h2 { margin:0; font-size:23px; letter-spacing:-.025em; font-weight:650; }
 .status { color:var(--accent); font-size:12px; font-weight:600; }

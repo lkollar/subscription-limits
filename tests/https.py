@@ -20,14 +20,19 @@ with sync_playwright() as playwright:
    response=page.goto(BASE,wait_until='networkidle')
   assert response.status==200
   assert page.evaluate('isSecureContext')
-  expect(page.locator('.status')).to_have_text(['Current','Current'],timeout=15000)
   live=usage_response.value.json()
+  count=len(live['providers'])
+  assert count > 0
+  expect(page.locator('.status')).to_have_text(['Current']*count,timeout=15000)
   for provider in live['providers']:
    section=page.locator('.provider.'+provider['id'])
-   for key in ['fiveHour','weekly']:
-    left = 100 - provider['windows'][key]['usedPercent']
+   for key, window in provider['windows'].items():
+    if window is None:
+     expect(section.locator(f'[data-window="{key}"] .percentage')).to_contain_text('unavailable')
+     continue
+    left = round(100 - window['usedPercent'], 1)
     expect(section.locator(f'[data-window="{key}"] .percentage')).to_have_text(f'{left:g}% left')
-    assert section.locator(f'[data-window="{key}"] progress').evaluate('(bar) => bar.value') == left
+    assert section.locator(f'[data-window="{key}"] progress').evaluate('(bar) => bar.value') == 100 - window['usedPercent']
   assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
   assert not errors
   page.screenshot(path=str(OUT/(name+'.png')),full_page=True)
@@ -42,7 +47,7 @@ with sync_playwright() as playwright:
    assert post in [202,429]
    context.set_offline(True);page.reload(wait_until='domcontentloaded')
    expect(page.locator('#connection')).to_contain_text('Offline')
-   expect(page.locator('.status')).to_have_text(['Stale','Stale'])
+   expect(page.locator('.status')).to_have_text(['Stale']*count)
    page.screenshot(path=str(OUT/'offline.png'),full_page=True)
    print('HTTPS offline shell, scoped service worker and sanitized saved usage passed')
   context.close()

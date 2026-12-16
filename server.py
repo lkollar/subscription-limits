@@ -13,7 +13,22 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
-PROVIDERS = ('claude', 'codex')
+SOURCES = {'claude': ('oauth', 'cli'), 'codex': ('oauth',), 'opencodego': ('api',)}
+WINDOWS = (('fiveHour', 'primary', 300), ('weekly', 'secondary', 10080))
+
+
+def provider_windows(provider):
+    return WINDOWS + (('monthly', 'tertiary', 43200),) if provider == 'opencodego' else WINDOWS
+
+
+def active_providers(value):
+    providers = tuple(name.strip() for name in value.split(','))
+    if len(set(providers)) != len(providers) or any(name not in SOURCES for name in providers):
+        raise ValueError('SUBSCRIPTION_PROVIDERS must list distinct supported providers')
+    return providers
+
+
+PROVIDERS = active_providers(os.environ.get('SUBSCRIPTION_PROVIDERS', 'claude,codex'))
 INTERVAL = 300
 STALE_AFTER = 900
 ROOT = Path(__file__).resolve().parent
@@ -72,7 +87,7 @@ def normalize(row, provider, now=None):
     if timestamp(updated) > now + 60:
         raise ValueError('Future timestamp')
     windows = {}
-    for name, field, minutes in [('fiveHour', 'primary', 300), ('weekly', 'secondary', 10080)]:
+    for name, field, minutes in provider_windows(provider):
         raw = usage.get(field)
         window = None
         if isinstance(raw, dict) and raw.get('windowMinutes') == minutes:
@@ -93,7 +108,7 @@ def normalize(row, provider, now=None):
 
 def error_kind(row):
     message = str(row.get('error', {}).get('message', '')).lower()
-    if any(word in message for word in ('oauth', 'token expired', 'unauthorized', 'credential', 'login', 'sign in', 'authentication')):
+    if any(word in message for word in ('oauth', 'token expired', 'unauthorized', 'credential', 'login', 'sign in', 'authentication', 'api key')):
         return 'auth'
     if any(word in message for word in ('429', 'rate limit', 'too many requests')):
         return 'rateLimited'
@@ -101,9 +116,9 @@ def error_kind(row):
 
 
 def fetch(provider):
-    # Explicit OAuth avoids browser-cookie imports and broad local cost scans.
+    # Explicit sources avoid browser imports and local cost estimates.
     # Claude CLI can renew its own saved OAuth login when that token expires.
-    for source in ('oauth', 'cli') if provider == 'claude' else ('oauth',):
+    for source in SOURCES[provider]:
         try:
             result = subprocess.run([COLLECTOR, 'usage', '--provider', provider, '--source', source,
                                      '--format', 'json'], capture_output=True, text=True, timeout=45)
@@ -152,7 +167,7 @@ class Collector:
                             'availableCount': resets.get('availableCount'),
                             'credits': [{'status': 'available', 'expires_at': expiry}
                                         for expiry in expiries] if isinstance(expiries, list) else []}
-                    for name, field, minutes in [('fiveHour', 'primary', 300), ('weekly', 'secondary', 10080)]:
+                    for name, field, minutes in provider_windows(provider):
                         raw = windows.get(name)
                         if isinstance(raw, dict):
                             usage[field] = {**raw, 'windowMinutes': minutes}
@@ -168,7 +183,10 @@ class Collector:
                 item = self.good.get(provider)
                 reset_due = item and any(window and window['resetsAt'] and timestamp(window['resetsAt']) <= now for window in item['windows'].values())
                 status = 'unavailable' if not item else 'stale' if provider in self.errors or reset_due or now - timestamp(item['lastSuccess']) > STALE_AFTER else 'fresh'
-                providers.append({**(item or {'id': provider, 'lastSuccess': None, 'windows': {'fiveHour': None, 'weekly': None}, 'savedResets': None}),
+                if not item:
+                    item = {'id': provider, 'lastSuccess': None, 'savedResets': None,
+                            'windows': {name: None for name, _, _ in provider_windows(provider)}}
+                providers.append({**item,
                                   'status': status, 'error': self.errors.get(provider)})
             return {'providers': providers, 'refreshing': self.refreshing,
                     'serverTime': iso_now(), 'refreshIntervalSeconds': INTERVAL, 'staleAfterSeconds': STALE_AFTER}
@@ -177,7 +195,7 @@ class Collector:
         with self.lock:
             self.refreshing = True
             self.last_attempt = time.monotonic()
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(PROVIDERS)) as executor:
             jobs = {executor.submit(fetch, provider): provider for provider in PROVIDERS}
             for job in concurrent.futures.as_completed(jobs):
                 provider = jobs[job]

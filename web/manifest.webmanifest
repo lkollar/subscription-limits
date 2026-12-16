@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Subscription Limits",
   "short_name": "Limits",
-  "description": "Claude Code and Codex subscription usage on the server",
+  "description": "Subscription limits and reset times",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -1,5 +1,5 @@
 {
-  description = "Private Claude Code and Codex subscription limits PWA";
+  description = "Private subscription limits PWA";
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
   outputs =
     { self, nixpkgs }:

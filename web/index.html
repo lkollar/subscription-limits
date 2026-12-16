@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Limits">
-  <meta name="description" content="Your Claude Code and Codex subscription limits.">
+  <meta name="description" content="Your subscription limits and reset times.">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icon-180.png">
   <link rel="icon" type="image/png" href="./icon-192.png">
@@ -42,6 +42,11 @@
       <div class="window" data-window="weekly">
         <div class="window-heading"><h3>Weekly</h3><p class="percentage"></p></div>
         <progress max="100" value="0" aria-label="Weekly remaining"></progress>
+        <p class="reset"><time class="reset-time"></time><span class="countdown"></span></p>
+      </div>
+      <div class="window" data-window="monthly">
+        <div class="window-heading"><h3>Monthly</h3><p class="percentage"></p></div>
+        <progress max="100" value="0" aria-label="Monthly remaining"></progress>
         <p class="reset"><time class="reset-time"></time><span class="countdown"></span></p>
       </div>
       <details class="saved-resets" hidden>
